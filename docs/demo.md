@@ -26,5 +26,5 @@
 - Roles, model access, MCP server/client, structured handoffs, and sequential collaboration.
 - Why the same local model can serve different agent roles.
 - API/token accounting and observed real-generation results.
-- Limitations: model quality, context/hardware demands, tests requiring manual execution, and no automatic repair.
+- Limitations include model quality, context and hardware demands, and generated tests requiring manual execution. The developer and test writer each have one retry for invalid output or JavaScript syntax.
 - Each group member's actual contribution.

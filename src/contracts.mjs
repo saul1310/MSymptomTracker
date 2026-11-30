@@ -20,11 +20,18 @@ export const planSchema = z.object({
   }).strict()).min(1).max(25),
 }).strict();
 
+const sourceSchema = z.string().min(1).max(200000);
 export const fileSchema = z.object({
   path: z.string().min(1).max(150),
-  content: z.string().min(1).max(200000),
+  content: sourceSchema,
 }).strict();
 export const filesSchema = z.object({ files: z.array(fileSchema).min(1).max(30) }).strict();
+const entrySourceSchema = sourceSchema.refine(content => content.trim().length > 0, 'Entry file needs source code.');
+export const applicationOutputSchema = z.object({
+  serverSource: entrySourceSchema,
+  indexHtml: entrySourceSchema,
+  additionalFiles: z.array(fileSchema).max(28),
+}).strict();
 
 /** Build a strict JSON schema for Ollama structured output. */
 function object(properties, required = Object.keys(properties)) {
@@ -32,6 +39,7 @@ function object(properties, required = Object.keys(properties)) {
 }
 
 const string = { type: 'string' };
+const fileFormat = object({ path: string, content: string });
 export const planFormat = object({
   name: string,
   summary: string,
@@ -39,7 +47,12 @@ export const planFormat = object({
   modules: { type: 'array', items: object({ path: string, purpose: string }) },
 });
 export const filesFormat = object({
-  files: { type: 'array', items: object({ path: string, content: string }) },
+  files: { type: 'array', items: fileFormat },
+});
+export const applicationOutputFormat = object({
+  serverSource: { type: 'string', minLength: 1 },
+  indexHtml: { type: 'string', minLength: 1 },
+  additionalFiles: { type: 'array', items: fileFormat },
 });
 
 /** Reject paths that are unsafe or ambiguous on Windows, Linux, or inside ZIPs. */

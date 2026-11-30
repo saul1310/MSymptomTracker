@@ -1,5 +1,8 @@
 // Author: TODO - your name | Student ID: TODO - your student ID
 
+/** Distinguish a model's invalid output from a provider or network failure. */
+export class ModelOutputError extends Error {}
+
 /** Track attempted LLM calls and provider-reported tokens, including failed calls. */
 export function emptyUsage() {
   return { apiCalls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, unreportedCalls: 0 };
@@ -24,6 +27,7 @@ export async function generateJson(config, { system, input, format, schema }, us
       body: JSON.stringify({
         model: config.model,
         stream: false,
+        think: config.think,
         format,
         messages: [
           { role: 'system', content: system },
@@ -40,25 +44,32 @@ export async function generateJson(config, { system, input, format, schema }, us
     throw new Error(`Ollama returned HTTP ${response.status}. Check that OLLAMA_MODEL is installed (ollama list).`);
   }
   const body = await response.json();
-  if (Number.isInteger(body.prompt_eval_count) && body.prompt_eval_count >= 0 &&
-      Number.isInteger(body.eval_count) && body.eval_count >= 0) {
-    usage.inputTokens += body.prompt_eval_count;
-    usage.outputTokens += body.eval_count;
-    usage.totalTokens += body.prompt_eval_count + body.eval_count;
+  const { prompt_eval_count: inputTokens, eval_count: outputTokens } = body;
+  const reported = Number.isInteger(inputTokens) && inputTokens >= 0 &&
+    Number.isInteger(outputTokens) && outputTokens >= 0;
+  if (reported) {
+    usage.inputTokens += inputTokens;
+    usage.outputTokens += outputTokens;
+    usage.totalTokens += inputTokens + outputTokens;
     usage.unreportedCalls -= 1;
   }
-  if (body.done_reason === 'length') throw new Error('Model output was truncated. Increase LLM_MAX_OUTPUT_TOKENS.');
-  if (typeof body.message?.content !== 'string') throw new Error('Ollama did not return message content.');
+  if (body.done_reason === 'length') {
+    if (reported && inputTokens + outputTokens >= config.contextTokens) {
+      throw new ModelOutputError('Model output was truncated at the context limit. Increase LLM_CONTEXT_TOKENS or request a smaller output.');
+    }
+    throw new ModelOutputError('Model output was truncated. Increase LLM_MAX_OUTPUT_TOKENS.');
+  }
+  if (typeof body.message?.content !== 'string') throw new ModelOutputError('Ollama did not return message content.');
   let parsed;
   try {
     parsed = JSON.parse(body.message.content);
   } catch {
-    throw new Error('The model returned invalid JSON. Try a model that supports structured output.');
+    throw new ModelOutputError('The model returned invalid JSON. Try a model that supports structured output.');
   }
   const result = schema.safeParse(parsed);
   if (!result.success) {
     const issues = result.error.issues.slice(0, 3).map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ');
-    throw new Error(`The model response did not match the required structure: ${issues}`);
+    throw new ModelOutputError(`The model response did not match the required structure: ${issues}`);
   }
   return result.data;
 }

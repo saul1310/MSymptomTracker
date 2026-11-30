@@ -24,19 +24,14 @@ export async function testConfig(t, modelUrl) {
 
 /** Supply deterministic model responses exclusively for integration tests. */
 export function modelFixtures() {
-  return [
-    {
+  return {
+    requirements: {
       name: 'Symptom entry example', summary: 'A small symptom logging example.',
       requirements: [{ id: 'REQ-01', description: 'Validate symptom severity.', acceptance: 'Accept 1–10 and reject other values.' }],
       modules: [{ path: 'domain.mjs', purpose: 'Validate symptom entries.' }, { path: 'server.mjs', purpose: 'Serve a local UI.' }],
     },
-    { files: [
-      { path: 'domain.mjs', content: `/** Validate and return one symptom entry. */
-export function createEntry(name, severity) {
-  if (!name.trim() || !Number.isInteger(severity) || severity < 1 || severity > 10) throw new Error('Invalid entry');
-  return { name: name.trim(), severity };
-}\n` },
-      { path: 'server.mjs', content: `import http from 'node:http';
+    serverSource: {
+      serverSource: `import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 /** Return the generated browser page. */
 async function handler(request, response) {
@@ -44,10 +39,15 @@ async function handler(request, response) {
   response.end(await readFile(new URL('./public/index.html', import.meta.url)));
 }
 const server = http.createServer(handler);
-server.listen(Number(process.env.PORT || 3100), '127.0.0.1', () => console.log('PORT=' + server.address().port));\n` },
-      { path: 'public/index.html', content: '<!doctype html><html lang="en"><title>Symptom entries</title><h1>Symptom entries</h1></html>' },
-    ] },
-    { files: [{ path: 'tests/domain.test.mjs', content: `import { test } from 'node:test';
+server.listen(Number(process.env.PORT || 3100), '127.0.0.1', () => console.log('PORT=' + server.address().port));\n`,
+      indexHtml: '<!doctype html><html lang="en"><title>Symptom entries</title><h1>Symptom entries</h1></html>',
+      additionalFiles: [{ path: 'domain.mjs', content: `/** Validate and return one symptom entry. */
+export function createEntry(name, severity) {
+  if (!name.trim() || !Number.isInteger(severity) || severity < 1 || severity > 10) throw new Error('Invalid entry');
+  return { name: name.trim(), severity };
+}\n` }],
+    },
+    files: { files: [{ path: 'tests/domain.test.mjs', content: `import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEntry } from '../domain.mjs';
 /** Exercise valid severities and invalid boundaries against actual application exports. */
@@ -57,7 +57,7 @@ test('validates symptom severity', () => {
   for (const severity of [0, 11, 1.5]) assert.throws(() => createEntry('Pain', severity));
   assert.throws(() => createEntry('', 5));
 });\n` }] },
-  ];
+  };
 }
 
 /** Emulate only Ollama's HTTP contract, leaving the real MCP client/server untouched. */
@@ -79,7 +79,8 @@ export async function fakeOllama(t, { failAt = -1, mutate, missingUsage = false 
       response.writeHead(500);
       return response.end(JSON.stringify({ error: 'test failure' }));
     }
-    const value = mutate ? mutate(fixtures[index], index) : fixtures[index];
+    const fixture = Object.entries(fixtures).find(([property]) => Object.hasOwn(body.format.properties, property))?.[1];
+    const value = mutate ? mutate(fixture, index) : fixture;
     response.end(JSON.stringify({
       done: true, done_reason: 'stop',
       message: { role: 'assistant', content: typeof value === 'string' ? value : JSON.stringify(value) },

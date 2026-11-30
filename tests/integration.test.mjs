@@ -36,6 +36,13 @@ async function submit(url, body = request) {
   });
 }
 
+/** Submit repair feedback for an existing project through the public API. */
+async function repair(url, id, body) {
+  return fetch(`${url}/api/runs/${id}/repair`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+}
+
 test('UI → real MCP agents → ZIP → executable application and corresponding tests', { timeout: 30000 }, async t => {
   const app = await application(t);
   const page = await fetch(app.url);
@@ -118,12 +125,118 @@ test('failed agent preserves usage, stops later agents, and blocks download', { 
   assert.equal(run.usage.unreportedCalls, 1);
   assert.equal(run.stages[2].status, 'pending');
   assert.equal((await fetch(`${app.url}/api/runs/${id}/download`)).status, 409);
+  assert.equal((await repair(app.url, id, { feedback: 'Try again.' })).status, 409);
   assert.equal(app.orchestrator.active, false);
+});
+
+test('missing developer entry source is repaired before the canonical files reach the tester', { timeout: 30000 }, async t => {
+  const app = await application(t, {
+    mutate: (value, index) => index === 1 ? {
+      serverSource: value.serverSource, additionalFiles: value.additionalFiles,
+    } : value,
+  });
+  const { id } = await (await submit(app.url)).json();
+  await app.orchestrator.completion;
+  const run = await app.store.get(id);
+  assert.equal(run.status, 'completed', run.error);
+  assert.deepEqual(run.stages.map(stage => stage.status), ['completed', 'completed', 'completed']);
+
+  assert.equal(app.model.calls.length, 4);
+  const [, initialBuild, repairedBuild, testCall] = app.model.calls;
+  assert.deepEqual([...initialBuild.format.required].sort(), ['additionalFiles', 'indexHtml', 'serverSource']);
+  assert.deepEqual(repairedBuild.format, initialBuild.format);
+  const repairedInput = JSON.parse(repairedBuild.messages[1].content);
+  assert.match(repairedInput.previousError, /indexHtml/);
+  assert.deepEqual(repairedInput.plan, run.plan);
+  const testInput = JSON.parse(testCall.messages[1].content);
+  assert.deepEqual(testInput.files.map(file => file.path).sort(), ['domain.mjs', 'public/index.html', 'server.mjs']);
+
+  const buildUsage = { apiCalls: 2, inputTokens: 22, outputTokens: 14, totalTokens: 36, unreportedCalls: 0 };
+  const totalUsage = { apiCalls: 4, inputTokens: 44, outputTokens: 28, totalTokens: 72, unreportedCalls: 0 };
+  assert.deepEqual(run.stages[1].usage, buildUsage);
+  assert.deepEqual(run.usage, totalUsage);
+  const download = await fetch(`${app.url}/api/runs/${id}/download`);
+  assert.equal(download.status, 200);
+  const archive = unzipSync(new Uint8Array(await download.arrayBuffer()));
+  assert.match(strFromU8(archive['public/index.html']), /Symptom entries/);
+  assert.match(strFromU8(archive['server.mjs']), /createServer/);
+  const report = JSON.parse(strFromU8(archive['generation-report.json']));
+  assert.deepEqual(report.agents[1].usage, buildUsage);
+  assert.deepEqual(report.usage, totalUsage);
+});
+
+test('repair uses the previous app and feedback to create a new downloadable run', { timeout: 30000 }, async t => {
+  const feedback = 'Change the heading to Refined symptom entries.';
+  const app = await application(t, {
+    mutate: (value, index) => index === 3
+      ? { ...value, indexHtml: value.indexHtml.replace('<h1>Symptom entries</h1>', '<h1>Refined symptom entries</h1>') }
+      : value,
+  });
+  const { id } = await (await submit(app.url)).json();
+  await app.orchestrator.completion;
+  const original = await app.store.get(id);
+  assert.equal(original.status, 'completed', original.error);
+
+  for (const invalid of [{ feedback: '  ' }, { feedback: 'x'.repeat(6001) }, { feedback, unexpected: true }]) {
+    assert.equal((await repair(app.url, id, invalid)).status, 400);
+  }
+  const submitted = await repair(app.url, id, { feedback: `  ${feedback}  ` });
+  assert.equal(submitted.status, 202);
+  const { id: repairedId } = await submitted.json();
+  assert.notEqual(repairedId, id);
+  await app.orchestrator.completion;
+
+  const repaired = await app.store.get(repairedId);
+  assert.equal(repaired.status, 'completed', repaired.error);
+  assert.deepEqual(repaired.repair, { fromRunId: id, feedback });
+  assert.deepEqual(await app.store.get(id), original);
+  assert.equal(app.model.calls.length, 5);
+  assert.deepEqual(repaired.plan, original.plan);
+  assert.equal(repaired.stages[0].usage.apiCalls, 0);
+  const [developerCall, testerCall] = app.model.calls.slice(3);
+  const developerInput = JSON.parse(developerCall.messages[1].content);
+  const expectedPaths = ['domain.mjs', 'public/index.html', 'server.mjs'];
+  assert.deepEqual(developerInput.repair, {
+    feedback, files: original.files.filter(file => expectedPaths.includes(file.path)),
+  });
+  const testerInput = JSON.parse(testerCall.messages[1].content);
+  assert.equal(testerInput.repairFeedback, feedback);
+  assert.deepEqual(testerInput.files.map(file => file.path).sort(), expectedPaths);
+  assert.match(testerInput.files.find(file => file.path === 'public/index.html').content, /<h1>Refined symptom entries<\/h1>/);
+
+  const download = await fetch(`${app.url}/api/runs/${repairedId}/download`);
+  assert.equal(download.status, 200);
+  const archive = unzipSync(new Uint8Array(await download.arrayBuffer()));
+  assert.match(strFromU8(archive['public/index.html']), /<h1>Refined symptom entries<\/h1>/);
+  assert.equal(JSON.parse(strFromU8(archive['generation-report.json'])).repairedFrom, id);
+  assert.equal((await fetch(`${app.url}/api/runs/${id}/download`)).status, 200);
+});
+
+test('test writer corrects invalid syntax using the same application source', { timeout: 20000 }, async t => {
+  const app = await application(t, {
+    mutate: (value, index) => index === 2
+      ? { files: [{ path: 'tests/broken.test.mjs', content: 'export function {' }] }
+      : value,
+  });
+  const { id } = await (await submit(app.url)).json();
+  await app.orchestrator.completion;
+  const run = await app.store.get(id);
+  assert.equal(run.status, 'completed', run.error);
+  assert.equal(run.stages[1].usage.apiCalls, 1);
+  assert.equal(run.stages[2].usage.apiCalls, 2);
+  assert.equal(run.usage.apiCalls, 4);
+  const first = JSON.parse(app.model.calls[2].messages[1].content);
+  const { previousError, ...retryInput } = JSON.parse(app.model.calls[3].messages[1].content);
+  assert.match(previousError, /invalid syntax in tests\/broken\.test\.mjs/);
+  assert.deepEqual(retryInput, first);
+  assert.equal((await fetch(`${app.url}/api/runs/${id}/download`)).status, 200);
 });
 
 test('unsafe generated paths fail the run before a downloadable artifact is exposed', { timeout: 20000 }, async t => {
   const app = await application(t, {
-    mutate: (value, index) => index === 1 ? { files: [{ path: '../escape.mjs', content: 'export const x = 1;' }] } : value,
+    mutate: (value, index) => index === 1 ? {
+      ...value, additionalFiles: [{ path: '../escape.mjs', content: 'export const x = 1;' }],
+    } : value,
   });
   const { id } = await (await submit(app.url)).json();
   await app.orchestrator.completion;
@@ -131,6 +244,7 @@ test('unsafe generated paths fail the run before a downloadable artifact is expo
   assert.equal(run.status, 'failed');
   assert.match(run.error, /Unsupported generated file path/);
   assert.equal(run.files.length, 0);
+  assert.equal(app.model.calls.length, 2);
 });
 
 test('API rejects invalid inputs, foreign origins, missing runs, and static path traversal', async t => {
@@ -140,6 +254,7 @@ test('API rejects invalid inputs, foreign origins, missing runs, and static path
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://example.com' }, body: JSON.stringify(request),
   })).status, 403);
   assert.equal((await fetch(`${app.url}/api/runs/00000000-0000-0000-0000-000000000000`)).status, 404);
+  assert.equal((await repair(app.url, '00000000-0000-0000-0000-000000000000', { feedback: 'Try again.' })).status, 404);
   assert.equal((await fetch(`${app.url}/src/config.mjs`)).status, 404);
   assert.equal(app.model.calls.length, 0);
 });

@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process';
 import { zipSync, strToU8 } from 'fflate';
 import { validateFiles } from './contracts.mjs';
+import { ModelOutputError } from './model.mjs';
 
 /** Add the configured student attribution to every generated source file. */
 function attribute(file, config) {
@@ -27,11 +28,56 @@ export async function checkJavaScript(files) {
       child.on('close', code => {
         clearTimeout(timer);
         if (code === 0) resolve();
-        else reject(new Error(`Generated JavaScript has invalid syntax in ${file.path}: ${diagnostic.slice(0, 1000)}`));
+        else reject(new ModelOutputError(`Generated JavaScript has invalid syntax in ${file.path}: ${diagnostic.slice(0, 1000)}`));
       });
       child.stdin.on('error', () => {}); // A parser may close stdin immediately on invalid input.
       child.stdin.end(file.content);
     });
+  }
+}
+
+/** Read a literal HTML attribute without confusing other quoted values with markup. */
+function htmlAttribute(attributes, name) {
+  const pattern = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+  for (const [, attribute, doubleQuoted, singleQuoted, unquoted] of attributes.matchAll(pattern)) {
+    if (attribute.toLowerCase() === name) return doubleQuoted ?? singleQuoted ?? unquoted ?? '';
+  }
+  return '';
+}
+
+/** Find script and stylesheet references while skipping comments and raw text. */
+function* browserAssetReferences(html) {
+  const tags = /<!--[\s\S]*?(?:-->|$)|<\/?([a-z][\w:-]*)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+  for (let tag = tags.exec(html); tag; tag = tags.exec(html)) {
+    const name = tag[1]?.toLowerCase();
+    if (!name || tag[0].startsWith('</')) continue;
+    if (name === 'script' || name === 'style') {
+      const endTag = name === 'script' ? /<\/script(?=[\s/>])[^>]*>/gi : /<\/style(?=[\s/>])[^>]*>/gi;
+      endTag.lastIndex = tags.lastIndex;
+      tags.lastIndex = endTag.exec(html) ? endTag.lastIndex : html.length;
+    }
+    if (name === 'script') yield htmlAttribute(tag[2], 'src');
+    if (name === 'link' && htmlAttribute(tag[2], 'rel').toLowerCase().split(/\s+/).includes('stylesheet')) {
+      yield htmlAttribute(tag[2], 'href');
+    }
+  }
+}
+
+/** Check that local scripts and stylesheets referenced by public HTML are in the ZIP. */
+export function validateBrowserAssets(files) {
+  const paths = new Set(files.map(file => file.path));
+  for (const file of files) {
+    if (!file.path.startsWith('public/') || !/\.html$/i.test(file.path)) continue;
+    const page = new URL(file.path.slice('public'.length), 'http://generated-app.invalid');
+    for (const reference of browserAssetReferences(file.content)) {
+      if (!reference.trim()) continue;
+      const url = URL.parse(reference, page);
+      if (!url || url.origin !== page.origin) continue;
+      const assetPath = `public${url.pathname}`;
+      if (!paths.has(assetPath)) {
+        throw new ModelOutputError(`Generated HTML ${file.path} references missing browser asset ${assetPath}.`);
+      }
+    }
   }
 }
 
@@ -51,6 +97,7 @@ export function buildBundle(run, applicationFiles, testFiles, config) {
     path: 'generation-report.json',
     content: JSON.stringify({
       runId: run.id, model: run.model, usage: run.usage,
+      ...(run.repair ? { repairedFrom: run.repair.fromRunId } : {}),
       agents: run.stages.map(({ name, tool, usage }) => ({ name, tool, usage })),
       javascriptSyntax: 'passed', testsExecuted: false,
     }, null, 2) + '\n',

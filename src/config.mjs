@@ -13,6 +13,15 @@ function integer(env, key, fallback, minimum, maximum) {
   return value;
 }
 
+/** Parse optional Ollama thinking controls and preserve explicit on/off values. */
+function thinking(setting) {
+  const value = setting?.trim();
+  if (!value) return undefined;
+  if (value === 'true' || value === 'false') return value === 'true';
+  if (['low', 'medium', 'high'].includes(value)) return value;
+  throw new Error('OLLAMA_THINK must be low, medium, high, true, false, or empty.');
+}
+
 /** Load local-only service settings without sending credentials to the browser. */
 export function loadConfig(env = process.env) {
   const url = new URL(env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434');
@@ -23,6 +32,7 @@ export function loadConfig(env = process.env) {
     port: integer(env, 'PORT', 3000, 0, 65535),
     ollamaBaseUrl: url.href.replace(/\/$/, ''),
     model: env.OLLAMA_MODEL || 'qwen2.5-coder:7b',
+    think: thinking(env.OLLAMA_THINK),
     timeoutMs: integer(env, 'LLM_TIMEOUT_MS', 600000, 100, 3600000),
     maxOutputTokens: integer(env, 'LLM_MAX_OUTPUT_TOKENS', 16000, 128, 65536),
     contextTokens: integer(env, 'LLM_CONTEXT_TOKENS', 32768, 2048, 131072),

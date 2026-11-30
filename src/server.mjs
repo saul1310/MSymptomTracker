@@ -3,6 +3,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
+import { z } from 'zod';
 import { ROOT, loadConfig } from './config.mjs';
 import { requestSchema } from './contracts.mjs';
 import { RunStore } from './store.mjs';
@@ -14,6 +15,8 @@ const assets = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
 };
+const repairRequestSchema = z.object({ feedback: z.string().trim().min(1).max(6000) }).strict();
+const generatedMetadataPaths = new Set(['package.json', 'readme.md', 'requirements.json', 'generation-report.json']);
 
 /** Send a JSON response with cache prevention for run data. */
 function json(response, status, value) {
@@ -81,6 +84,17 @@ export async function createApp(config = loadConfig()) {
         const parsed = requestSchema.safeParse(await readJson(request));
         if (!parsed.success) return json(response, 400, { error: 'Enter a description (10–6000 characters) and 1–30 requirements (3–1000 characters each).' });
         const id = await orchestrator.submit(parsed.data);
+        return json(response, 202, { id });
+      }
+      const repairMatch = /^\/api\/runs\/([0-9a-f-]{36})\/repair$/.exec(url.pathname);
+      if (request.method === 'POST' && repairMatch) {
+        const run = await store.get(repairMatch[1]);
+        if (!run) return json(response, 404, { error: 'Generation not found.' });
+        if (run.status !== 'completed') return json(response, 409, { error: 'Only completed projects can be repaired.' });
+        const parsed = repairRequestSchema.safeParse(await readJson(request));
+        if (!parsed.success) return json(response, 400, { error: 'Enter repair feedback (1–6000 characters).' });
+        const files = run.files.filter(file => !generatedMetadataPaths.has(file.path.toLowerCase()) && !/^tests?\//i.test(file.path));
+        const id = await orchestrator.submit(run.request, { fromRunId: run.id, plan: run.plan, feedback: parsed.data.feedback, files });
         return json(response, 202, { id });
       }
       const match = /^\/api\/runs\/([0-9a-f-]{36})(\/download)?$/.exec(url.pathname);

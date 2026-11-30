@@ -82,11 +82,19 @@ sequenceDiagram
     MCP-->>Host: Shared plan and usage
     Host->>MCP: implement_application(description, requirements, plan)
     MCP->>LLM: Developer agent prompt
-    LLM-->>MCP: Application files and usage
+    LLM-->>MCP: Entry source, supporting files, and usage
+    opt Output shape or JavaScript syntax needs correction
+        MCP->>LLM: Developer prompt with validation error
+        LLM-->>MCP: Replacement output and usage
+    end
     MCP-->>Host: Developer handoff
     Host->>MCP: create_tests(description, requirements, plan, files)
     MCP->>LLM: Test agent prompt with actual source
     LLM-->>MCP: Test files and usage
+    opt Output shape or JavaScript syntax needs correction
+        MCP->>LLM: Test prompt with the same application files and validation error
+        LLM-->>MCP: Replacement tests and usage
+    end
     MCP-->>Host: Tester handoff
     Host-->>UI: Files, ZIP download, API/token totals
 ```
@@ -99,7 +107,7 @@ The collaboration pattern is a **sequential pipeline with a coordinating host**.
 | `implement_application` | Original inputs and plan | Complete application source; no test or host-owned files |
 | `create_tests` | Original inputs, plan, application files | Only `tests/*.test.mjs` files using actual application interfaces |
 
-The MCP server exposes the three role-specific agent tools. The host chooses their order and forwards their structured results; agents do not independently choose additional tools or perform autonomous agent-to-agent conversations. Agent tooling is limited to model inference and structured-output/file validation. The host handles persistence, syntax checks, and packaging. There is no remote execution, deployment, repair loop, or herder dashboard.
+The MCP server exposes the three role-specific agent tools. The host chooses their order and forwards their structured results. The developer's Ollama response has required fields for the server source and the browser page. The developer tool assigns those fields the canonical paths `server.mjs` and `public/index.html` before handing the files to the host. Each agent gets one correction request for a malformed or truncated model response. Source-writing agents can also correct syntax errors and the developer can correct missing browser assets. The test writer reuses the same application files on its retry.
 
 ## Configuration
 
@@ -108,20 +116,23 @@ The MCP server exposes the three role-specific agent tools. The host chooses the
 | `PORT` | `3000` | Local generator port |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama endpoint |
 | `OLLAMA_MODEL` | `qwen2.5-coder:7b` | Installed model shared by all agents |
+| `OLLAMA_THINK` | Model default | Optional Ollama reasoning setting. GPT-OSS supports `low`, `medium`, and `high`. |
 | `LLM_TIMEOUT_MS` | `600000` | Timeout for each generation call |
 | `LLM_MAX_OUTPUT_TOKENS` | `16000` | Maximum output tokens per call |
 | `LLM_CONTEXT_TOKENS` | `32768` | Requested context window; must fit your machine/model |
 | `STUDENT_NAME` / `STUDENT_ID` | Clearly marked TODOs | Attribution inserted into generated source |
 
-A normal successful generation makes three LLM API calls. Token totals come directly from Ollama's `prompt_eval_count` and `eval_count`; they are never estimated. Failed attempts count as API calls. If a response does not report tokens, `unreportedCalls` increases and the UI explains that the displayed token total is incomplete. Model-health requests are not LLM inference calls and are excluded.
+A successful first pass makes three LLM API calls. A correction request adds a call to its agent's stage and to the run totals. Token totals come directly from Ollama's `prompt_eval_count` and `eval_count`. Failed attempts count as API calls. If a response does not report tokens, `unreportedCalls` increases and the UI explains that the displayed token total is incomplete. Model-health requests are excluded from inference usage.
 
 Runs are saved under ignored `data/`. Refreshing the browser restores its last run. On server restart, unfinished runs are marked interrupted rather than left permanently running. One generation is allowed at a time. The service binds only to loopback and is intended for local classroom use.
 
 ## Output contract and verification limits
 
-Generated applications use Node.js built-ins and browser HTML/CSS/JavaScript, with no external dependencies. The host adds `package.json`, README instructions, the requirements/plan, and `generation-report.json`. All generated paths are checked for traversal, duplicate names, and Windows-incompatible paths. Standalone JavaScript files are syntax-checked without executing their contents.
+Generated applications target Node.js built-ins and browser HTML/CSS/JavaScript. The host adds `package.json`, README instructions, the requirements/plan, and `generation-report.json`. All generated paths are checked for traversal, duplicate names, and Windows-incompatible paths. The developer tool checks that local scripts and stylesheets referenced by browser pages are present in the bundle. Standalone JavaScript files are syntax-checked without executing their contents.
 
-**Generated tests are not automatically executed.** Syntax validity does not establish that all requirements are implemented or that tests pass. Download, inspect, run, and demonstrate your model's actual output. Invalid or truncated model output fails the run with an explanation; there is no canned fallback or automatic repair. A model producing valid JSON can still produce incomplete or incorrect behavior.
+**Run generated tests from the downloaded project.** The generator checks standalone JavaScript syntax. Runtime behavior and test results require running the output. If an agent still returns invalid output after any correction attempt, the run shows the error and the download stays unavailable.
+
+To revise a completed ZIP based on a runtime or test failure, send `POST /api/runs/<run-id>/repair` with a JSON body containing `feedback`. The response gives a new run ID. The new run reuses the original plan. The developer receives the previous application source and the reports of what failed. The test writer receives the revised source and the same feedback. The new run keeps separate usage totals and its exported report links back to the original run.
 
 Use fictional data in the symptom tracker demo. It is a logging application, not a diagnosis system.
 

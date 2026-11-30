@@ -9,6 +9,8 @@ import { emptyUsage } from './model.mjs';
 
 const config = loadConfig();
 const server = new McpServer({ name: 'ai-coder-agents', version: '1.0.0' });
+const applicationFiles = z.array(fileSchema).min(1).max(30);
+const repairFeedback = z.string().trim().min(1).max(6000);
 
 /** Wrap an agent result in MCP content and preserve accounting on every outcome. */
 function agentTool(agent) {
@@ -33,12 +35,15 @@ server.registerTool('plan_application', {
 
 server.registerTool('implement_application', {
   description: 'Development agent: consume the requirements agent handoff and generate executable source files.',
-  inputSchema: { ...requestSchema.shape, plan: planSchema },
+  inputSchema: {
+    ...requestSchema.shape, plan: planSchema,
+    repair: z.object({ feedback: repairFeedback, files: applicationFiles }).optional(),
+  },
 }, agentTool(implementApplication));
 
 server.registerTool('create_tests', {
   description: 'Testing agent: consume the shared plan and developer source, then generate corresponding node:test cases.',
-  inputSchema: { ...requestSchema.shape, plan: planSchema, files: z.array(fileSchema).min(1).max(30) },
+  inputSchema: { ...requestSchema.shape, plan: planSchema, files: applicationFiles, repairFeedback: repairFeedback.optional() },
 }, agentTool(createTests));
 
 // stdout is reserved for MCP JSON-RPC; diagnostics belong on stderr.
