@@ -1,4 +1,4 @@
-// Author: TODO - your name | Student ID: TODO - your student ID
+// Authors: Saul Ifshin (Student ID: 13745664), John Plummer (Student ID: 28425700)
 
 /** Get a required element by its stable DOM ID. */
 function element(id) { return document.getElementById(id); }

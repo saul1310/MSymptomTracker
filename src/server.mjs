@@ -1,4 +1,4 @@
-// Author: TODO - your name | Student ID: TODO - your student ID
+// Authors: Saul Ifshin (Student ID: 13745664), John Plummer (Student ID: 28425700)
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';

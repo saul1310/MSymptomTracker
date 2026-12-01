@@ -1,4 +1,4 @@
-/* Author: TODO - your name | Student ID: TODO - your student ID */
+/* Authors: Saul Ifshin (Student ID: 13745664), John Plummer (Student ID: 28425700) */
 :root { color-scheme: light; --ink: #20352f; --muted: #6d7973; --green: #28634f; --line: #e0e4dc; --surface: #fffefa; --background: #f4f5ef; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--background); color: var(--ink); font: 14px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }

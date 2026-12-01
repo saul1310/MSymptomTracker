@@ -1,4 +1,4 @@
-// Author: TODO - your name | Student ID: TODO - your student ID
+// Author: Saul Ifshin | Student ID: 13745664
 import { readdir, readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
