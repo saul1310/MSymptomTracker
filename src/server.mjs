@@ -9,6 +9,7 @@ import { requestSchema } from './contracts.mjs';
 import { RunStore } from './store.mjs';
 import { Orchestrator } from './orchestrator.mjs';
 import { zipBundle } from './bundle.mjs';
+import { listAgentTools } from './mcp-tools.mjs';
 
 const assets = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -45,6 +46,7 @@ export async function createApp(config = loadConfig()) {
   const store = new RunStore(config.dataDir);
   await store.initialize();
   const orchestrator = new Orchestrator(config, store);
+  let agentTools; // Discovered once over MCP; the tool list does not change while the server runs.
   const server = http.createServer(async (request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
@@ -64,6 +66,15 @@ export async function createApp(config = loadConfig()) {
       }
       if (request.method === 'GET' && url.pathname === '/api/config') {
         return json(response, 200, { model: config.model, provider: 'Ollama', active: orchestrator.active });
+      }
+      // Added by John Plummer | Student ID: 28425700: agent roles and MCP tools for the UI panel.
+      if (request.method === 'GET' && url.pathname === '/api/agents') {
+        try {
+          agentTools ??= await listAgentTools(config);
+          return json(response, 200, agentTools);
+        } catch {
+          return json(response, 503, { error: 'Could not start the agent MCP server to list its tools.' });
+        }
       }
       if (request.method === 'GET' && url.pathname === '/api/example') {
         return json(response, 200, JSON.parse(await readFile(path.join(ROOT, 'examples', 'medical-symptom-tracker.json'), 'utf8')));

@@ -7,7 +7,8 @@ import { addUsage, emptyUsage } from './model.mjs';
 import { buildBundle } from './bundle.mjs';
 import { filesSchema, planSchema } from './contracts.mjs';
 
-const agents = [
+// Exported by John Plummer | Student ID: 28425700 so the agents panel shows the same roles and order.
+export const agents = [
   { name: 'Requirements planner', tool: 'plan_application' },
   { name: 'Application developer', tool: 'implement_application' },
   { name: 'Test writer', tool: 'create_tests' },

@@ -64,7 +64,8 @@ No paid API key is required. The generator makes real requests to Ollama. There 
 | MCP servers, clients, and agent communication | Official MCP SDK; `src/mcp-server.mjs` and `src/orchestrator.mjs` |
 | Executable application output | Model-generated Node.js/browser source, file viewer, downloadable ZIP |
 | Corresponding executable test cases | Test agent reads the actual developer source and writes `node:test` files |
-| LLM API calls and token reporting | Per-agent and per-run accounting; visible UI totals and exported JSON report |
+| LLM API calls and token reporting | Per-agent and per-run accounting; UI totals plus a per-agent usage table; exported JSON report |
+| Agent roles, tools, and collaboration pattern | "Agents and MCP tools" panel, filled from live MCP tool discovery (`GET /api/agents`, `src/mcp-tools.mjs`); discovery makes no LLM calls |
 | Defined tracker requirements | `examples/medical-symptom-tracker.json`; editable in the UI |
 
 ### Agent collaboration and MCP
