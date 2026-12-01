@@ -1,4 +1,4 @@
-// Author: TODO - your name | Student ID: TODO - your student ID
+// Authors: Saul Ifshin (Student ID: 13745664), John Plummer (Student ID: 28425700)
 
 /** Get a required element by its stable DOM ID. */
 function element(id) { return document.getElementById(id); }
@@ -72,6 +72,67 @@ function showFile() {
   element('file-content').textContent = file?.content || '';
 }
 
+// Added by John Plummer | Student ID: 28425700 — per-agent usage table and agents/MCP tools panel.
+
+/** Create a table cell containing plain text. */
+function cell(text) {
+  const td = document.createElement('td');
+  td.textContent = text;
+  return td;
+}
+
+/** Show API calls and tokens for each agent so usage is broken down by role, not only totaled. */
+function renderAgentUsage(stages) {
+  const rows = stages.map(stage => {
+    const usage = stage.usage || { apiCalls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+    const row = document.createElement('tr');
+    row.append(
+      cell(stage.name), cell(stage.tool),
+      cell(usage.apiCalls.toLocaleString()), cell(usage.inputTokens.toLocaleString()),
+      cell(usage.outputTokens.toLocaleString()), cell(usage.totalTokens.toLocaleString()),
+    );
+    return row;
+  });
+  element('agent-usage-rows').replaceChildren(...rows);
+}
+
+/** Show each agent's role, its MCP tool, and the tool inputs discovered from the MCP server. */
+function renderAgents(info) {
+  element('mcp-server').textContent = `${info.server.name || 'MCP server'} · ${info.server.transport}`;
+  element('agents-pattern').textContent = `${info.pattern}: ${info.agents.map(agent => agent.role).join(' → ')}.`;
+  const items = info.agents.map(agent => {
+    const item = document.createElement('li');
+    const role = document.createElement('strong');
+    role.textContent = `${agent.order}. ${agent.role}`;
+    const tool = document.createElement('code');
+    tool.textContent = agent.tool;
+    const description = document.createElement('p');
+    description.textContent = agent.available ? agent.description : 'This tool was not found on the MCP server.';
+    if (!agent.available) description.className = 'missing';
+    const inputs = document.createElement('span');
+    inputs.className = 'inputs';
+    inputs.textContent = `Inputs: ${agent.inputs.join(', ') || 'none'}`;
+    item.append(role, tool, description, inputs);
+    return item;
+  });
+  element('agent-list').replaceChildren(...items);
+}
+
+/** Discover the agents' MCP tools; this is a protocol request and makes no LLM calls. */
+async function loadAgents() {
+  try {
+    const info = await api('/api/agents');
+    renderAgents(info);
+    // Before any run exists, list the agents with zero usage so the table is never empty.
+    if (!element('agent-usage-rows').children.length) {
+      renderAgentUsage(info.agents.map(agent => ({ name: agent.role, tool: agent.tool })));
+    }
+  } catch (error) {
+    element('mcp-server').textContent = 'Unavailable';
+    element('agents-pattern').textContent = error.message;
+  }
+}
+
 /** Render statuses, measured usage, and downloadable files from a persisted run. */
 function renderRun(run) {
   const badge = element('run-badge');
@@ -90,6 +151,7 @@ function renderRun(run) {
   element('input-tokens').textContent = usage.inputTokens.toLocaleString();
   element('output-tokens').textContent = usage.outputTokens.toLocaleString();
   element('total-tokens').textContent = usage.totalTokens.toLocaleString();
+  renderAgentUsage(run.stages);
   element('usage-note').hidden = !usage.unreportedCalls;
   element('usage-note').textContent = `${usage.unreportedCalls} call(s) did not report token usage. Counts above are known tokens only, not a complete total.`;
   const message = element('run-message');
@@ -177,3 +239,4 @@ element('load-example').addEventListener('click', loadExample);
 element('check-model').addEventListener('click', checkModel);
 element('file-picker').addEventListener('change', showFile);
 initialize();
+loadAgents();

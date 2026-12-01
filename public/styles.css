@@ -1,4 +1,4 @@
-/* Author: TODO - your name | Student ID: TODO - your student ID */
+/* Authors: Saul Ifshin (Student ID: 13745664), John Plummer (Student ID: 28425700) */
 :root { color-scheme: light; --ink: #20352f; --muted: #6d7973; --green: #28634f; --line: #e0e4dc; --surface: #fffefa; --background: #f4f5ef; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--background); color: var(--ink); font: 14px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -86,3 +86,23 @@ footer { display: flex; justify-content: space-between; padding-top: 22px; gap: 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 @media (max-width: 1050px) { .intro-copy { max-width: 270px; } .panel-heading, form, .output-body { padding-left: 18px; padding-right: 18px; } .panel-heading { flex-wrap: wrap; } }
 @media (max-width: 760px) { .site-header { min-height: 68px; gap: 15px; } .course { display: none; } main { padding-top: 30px; } .intro-copy { position: static; max-width: 470px; margin-top: 16px; } .workspace { grid-template-columns: 1fr; } footer { flex-wrap: wrap; } }
+/* Added by John Plummer | Student ID: 28425700: per-agent usage table and agents panel */
+.table-scroll { overflow-x: auto; margin-top: 16px; }
+.agent-usage { width: 100%; border-collapse: collapse; font-size: 11px; }
+.agent-usage caption { text-align: left; font-size: 12px; font-weight: 650; padding-bottom: 6px; }
+.agent-usage th, .agent-usage td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.agent-usage th:first-child, .agent-usage td:first-child, .agent-usage th:nth-child(2), .agent-usage td:nth-child(2) { text-align: left; }
+.agent-usage th { font-size: 9px; font-weight: 600; color: var(--muted); }
+.agent-usage td:nth-child(2) { font-family: ui-monospace, monospace; font-size: 10px; color: var(--green); }
+.agent-usage tbody tr:last-child td { border-bottom: 0; }
+.agents-panel { margin-top: 22px; }
+.agents-body { padding: 20px 24px 24px; }
+.agents-pattern { margin: 0 0 14px; font-size: 11px; color: var(--muted); }
+.agent-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.agent-list li { border: 1px solid var(--line); border-radius: 8px; padding: 14px; background: #fafbf6; min-width: 0; }
+.agent-list strong { display: block; font-size: 12px; font-weight: 650; }
+.agent-list code { font: 10px ui-monospace, monospace; color: var(--green); overflow-wrap: anywhere; }
+.agent-list p { margin: 8px 0; font-size: 11px; color: var(--muted); }
+.agent-list .inputs { font-size: 10px; color: #7c8b77; }
+.agent-list .missing { color: #a04432; }
+@media (max-width: 760px) { .agent-list { grid-template-columns: 1fr; } .agents-body { padding: 18px; } }

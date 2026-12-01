@@ -1,4 +1,4 @@
-// Author: TODO - your name | Student ID: TODO - your student ID
+// Author: Saul Ifshin | Student ID: 13745664
 
 /** Distinguish a model's invalid output from a provider or network failure. */
 export class ModelOutputError extends Error {}
